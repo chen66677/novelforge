@@ -43,6 +43,18 @@ npm run build        # 产出 dist
 npx cap sync android # 同步到原生工程
 ```
 
+## 后台保活（原生）
+
+`android/app/src/main/java/com/daji/novelforge/` 下三个文件：
+
+- `KeepAliveService.java`：前台服务（dataSync）+ PARTIAL_WAKE_LOCK，`onTaskRemoved` 自拉起，常驻通知实时显示生成进度。
+- `KeepAlivePlugin.java`：Capacitor 插件 `KeepAlive`，暴露 start / stop / setText / status / requestNotificationPermission / requestBatteryExemption。
+- `MainActivity.java`：`registerPlugin(KeepAlivePlugin.class)`。
+
+Manifest 新增权限：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`、`WAKE_LOCK`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`。
+
+装好首次启动会依次弹两个系统框：通知权限、忽略电池优化，都点允许即可；设置页可随时查看 `前台服务 / 电池豁免 / 通知` 三项目前状态，也能手动开关。
+
 ## 出 APK
 
 本地有 JDK 17 + Android SDK（platform 35 / build-tools 35.0.0）：

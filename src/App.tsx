@@ -10,6 +10,13 @@ import {
 import { LLMOpts } from './engine/llm';
 import { Settings, defaultSettings, exportBook, loadBook, loadSettings, saveBook, saveSettings } from './engine/store';
 import { parseJournal } from './engine/journal';
+import {
+  KeepAliveStatus,
+  armKeepAlive,
+  disarmKeepAlive,
+  keepAliveStatus,
+  pushKeepAliveText,
+} from './engine/keepalive';
 
 type Tab = 'book' | 'plan' | 'run' | 'cfg';
 
@@ -20,6 +27,8 @@ export default function App() {
   const [log, setLog] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [ka, setKa] = useState<KeepAliveStatus | null>(null);
+  const [keepOn, setKeepOn] = useState(true);
   const logRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => saveSettings(cfg), [cfg]);
@@ -33,7 +42,24 @@ export default function App() {
     [cfg.base, cfg.key, cfg.model],
   );
 
-  const push = (s: string) => setLog((l) => [...l.slice(-200), `${new Date().toLocaleTimeString()} ${s}`]);
+  const push = (s: string) => {
+    setLog((l) => [...l.slice(-200), `${new Date().toLocaleTimeString()} ${s}`]);
+    void pushKeepAliveText(s.slice(0, 60));
+  };
+
+  useEffect(() => {
+    void (async () => {
+      if (!keepOn) {
+        setKa(await disarmKeepAlive());
+        return;
+      }
+      setKa(await armKeepAlive());
+    })();
+  }, [keepOn]);
+
+  async function refreshKa() {
+    setKa(await keepAliveStatus());
+  }
 
   async function guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
     if (!cfg.key) {
@@ -232,6 +258,25 @@ export default function App() {
               >
                 恢复默认
               </button>
+            </div>
+
+            <div className="card">
+              <label>后台保活</label>
+              <div className="tag">
+                {ka
+                  ? `前台服务=${ka.running ? '运行中' : '停止'} · 电池豁免=${
+                      ka.ignoringBattery ? '已授权' : '未授权'
+                    } · 通知=${ka.canNotify ? '已允许' : '未允许'}`
+                  : '浏览器环境，无原生保活'}
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <button className="ghost" onClick={() => setKeepOn((v) => !v)}>
+                  {keepOn ? '关闭常驻' : '开启常驻'}
+                </button>
+                <button className="ghost" onClick={() => void refreshKa()}>
+                  刷新状态
+                </button>
+              </div>
             </div>
           </>
         )}
