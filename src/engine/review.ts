@@ -2,8 +2,9 @@
 export interface Score {
   pace: number;
   conflict: number;
-  density: number;
+  hook: number;
   consistency: number;
+  selling: number;
 }
 
 export interface ReviewResult {
@@ -34,7 +35,7 @@ export function duplicationRate(text: string): number {
 export function parseReview(raw: string, text: string): ReviewResult {
   const dupRate = duplicationRate(text);
   const m = raw.match(/\{[\s\S]*\}/);
-  let scores: Score = { pace: 0, conflict: 0, density: 0, consistency: 0 };
+  let scores: Score = { pace: 0, conflict: 0, hook: 0, consistency: 0, selling: 0 };
   let fix = '评审输出无法解析，按失败处理';
   if (m) {
     try {
@@ -42,15 +43,16 @@ export function parseReview(raw: string, text: string): ReviewResult {
       scores = {
         pace: Number(d?.scores?.pace ?? 0),
         conflict: Number(d?.scores?.conflict ?? 0),
-        density: Number(d?.scores?.density ?? 0),
+        hook: Number(d?.scores?.hook ?? 0),
         consistency: Number(d?.scores?.consistency ?? 0),
+        selling: Number(d?.scores?.selling ?? 0),
       };
       fix = String(d?.fix ?? '');
     } catch {
       /* 保留默认失败态 */
     }
   }
-  const min = Math.min(scores.pace, scores.conflict, scores.density, scores.consistency);
+  const min = Math.min(scores.pace, scores.conflict, scores.hook, scores.consistency, scores.selling);
   const verdict: 'pass' | 'fail' = min >= 6 && dupRate <= 0.2 ? 'pass' : 'fail';
   return { scores, verdict, fix, dupRate };
 }

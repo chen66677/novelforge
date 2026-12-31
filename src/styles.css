@@ -93,3 +93,6 @@ button.mini {
 .reader-body { font-size: 16px; line-height: 1.9; }
 .reader-body p { margin: 0 0 1em; text-indent: 2em; }
 .ch { cursor: pointer; }
+.prose { font-size: 14px; line-height: 1.8; color: var(--txt); }
+.prose h1, .prose h2, .prose h3 { font-size: 15px; margin: 10px 0 6px; }
+nav { grid-template-columns: repeat(5, 1fr); }

@@ -20,6 +20,7 @@ import {
   saveSettings,
 } from './engine/store';
 import { parseJournal } from './engine/journal';
+import { analyzeStory, deslopChapter, reportToOutline } from './engine/craft';
 import {
   KeepAliveStatus,
   armKeepAlive,
@@ -28,7 +29,7 @@ import {
   pushKeepAliveText,
 } from './engine/keepalive';
 
-type Tab = 'book' | 'plan' | 'run' | 'cfg';
+type Tab = 'book' | 'plan' | 'run' | 'anly' | 'cfg';
 type Field = 'world' | 'chars' | 'outline';
 type Modal =
   | { kind: 'shelf' }
@@ -54,6 +55,10 @@ export default function App() {
   const [err, setErr] = useState('');
   const [ka, setKa] = useState<KeepAliveStatus | null>(null);
   const [keepOn, setKeepOn] = useState(true);
+  const [anlySrc, setAnlySrc] = useState('');
+  const [anlyPlatform, setAnlyPlatform] = useState('番茄');
+  const [anlyReport, setAnlyReport] = useState('');
+  const [anlyBusy, setAnlyBusy] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -194,6 +199,54 @@ export default function App() {
     });
   }
 
+  async function doDeslop() {
+    const last = book.chapters[book.chapters.length - 1];
+    if (!last) {
+      setErr('还没有正文可精修。');
+      return;
+    }
+    await guard(async () => {
+      const r = await deslopChapter(last.text, book.title, opts, cfg.autoUnlock);
+      update({
+        chapters: book.chapters.map((c) =>
+          c.index === last.index ? { ...c, text: r.text } : c,
+        ),
+      });
+      push(`去 AI 味完成：${r.before} → ${r.after} 字`);
+    });
+  }
+
+  async function doAnalyze() {
+    if (!anlySrc.trim()) {
+      setErr('请先粘贴要拆解的范文正文。');
+      return;
+    }
+    setAnlyBusy(true);
+    setErr('');
+    try {
+      const r = await analyzeStory(anlySrc, anlyPlatform, opts, cfg.autoUnlock);
+      setAnlyReport(r);
+      push('拆文完成');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAnlyBusy(false);
+    }
+  }
+
+  async function doReportToOutline() {
+    if (!anlyReport.trim()) {
+      setErr('先拆文，再套用结构。');
+      return;
+    }
+    await guard(async () => {
+      const out = await reportToOutline(anlyReport, book.premise, cfg.chapters, opts, cfg.autoUnlock);
+      update({ outline: normalizeOutline(out, cfg.chapters) });
+      setTab('plan');
+      push(`已按拆文结构生成 ${cfg.chapters} 章大纲`);
+    });
+  }
+
   function openEdit(field: Field) {
     setDraft(book[field]);
     setModal({ kind: 'edit', field });
@@ -266,9 +319,12 @@ export default function App() {
               </button>
             </div>
             <div className="card">
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button className="ghost" disabled={busy || !book.outline} onClick={doChapter}>
                   写下一章
+                </button>
+                <button className="ghost" disabled={busy || book.chapters.length === 0} onClick={doDeslop}>
+                  去 AI 味精修末章
                 </button>
                 <button className="ghost" disabled={busy || book.chapters.length === 0} onClick={doExport}>
                   导出 Markdown
@@ -370,6 +426,43 @@ export default function App() {
           </>
         )}
 
+        {tab === 'anly' && (
+          <>
+            <div className="card">
+              <label>拆文（借鉴爆款结构，非照抄）</label>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <span className="tag" style={{ margin: 0 }}>平台</span>
+                <select value={anlyPlatform} onChange={(e) => setAnlyPlatform(e.target.value)}>
+                  {['番茄', '七猫', '起点', '晋江', '知乎盐言', '黑岩', '点众', '未指定'].map((x) => (
+                    <option key={x} value={x}>{x}</option>
+                  ))}
+                </select>
+              </div>
+              <textarea
+                style={{ minHeight: 200, marginTop: 10 }}
+                value={anlySrc}
+                onChange={(e) => setAnlySrc(e.target.value)}
+                placeholder="粘贴要拆解的范文正文（故事核、节奏、卡点、钩子、网感）"
+              />
+              <button className="primary" disabled={anlyBusy} onClick={doAnalyze}>
+                {anlyBusy ? '拆解中…' : '开始拆文'}
+              </button>
+            </div>
+
+            {anlyReport && (
+              <div className="card">
+                <label>拆文报告</label>
+                <div className="prose" style={{ whiteSpace: 'pre-wrap' }}>
+                  {anlyReport}
+                </div>
+                <button className="primary" disabled={busy} onClick={doReportToOutline}>
+                  套用结构生成本书大纲（{cfg.chapters} 章）
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
         {tab === 'cfg' && (
           <>
             <div className="card">
@@ -445,6 +538,7 @@ export default function App() {
             ['book', '书稿'],
             ['plan', '设定'],
             ['run', '正文'],
+            ['anly', '拆文'],
             ['cfg', '设置'],
           ] as [Tab, string][]
         ).map(([k, label]) => (

@@ -83,6 +83,17 @@ ls -lh android/app/build/outputs/apk/debug/app-debug.apk
 - 阅读：正文页点任意章进全屏阅读器（段落缩进、上一章/下一章、复制全文）。
 - 编辑：设定页每个字段带「展开」，全屏 textarea 编辑 + 保存/取消。
 
+## 技能包提炼（v3）
+
+融合 zenstory-ai/oh-story 与 PenglongHuang/chinese-novelist-skill 的方法论（二者是给 Claude Code 的 prompt skill 包，非可执行库，故提炼成引擎角色与流程）：
+
+- **去 AI 味（story-deslop）**：新 `deslop` 角色，书稿页「去 AI 味精修末章」。清 AI 句式/公文腔/三层同义复述/水戏/单场机械因果，保护角色名、伏笔、揭露顺序与结局。
+- **拆文分析（story-analyze）**：新「拆文」页。粘贴爆款，`analyzer` 角色输出故事核/五段节奏/付费卡点/情绪账本/钩子/竖屏网感报告，可一键「套用结构生成本书大纲」。
+- **总编评审增强（story-review）**：`reviewer` 从四维扩到五维（pace/conflict/hook/consistency/selling），引入商业毒点一票否决（降智/圣母/设定墙/配角抢高光）。
+- **断点续写与钩子（chinese-novelist）**：多书+章节持久化已天然支持续写，悬念钩子并入 reviewer 的 hook 维度与 planner 的章尾钩子要求。
+
+丢弃（依赖 Claude Code 文件系统/浏览器/发布环境，APK 用不上）：story-setup / story-import / story-publish / story-cover / story-scan / browser-cdp。
+
 ## 已知限制
 
 - 后台长时间生成会被系统杀进程，需接前台服务保活（未接）。
