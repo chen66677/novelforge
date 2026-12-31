@@ -1,0 +1,69 @@
+# NovelForge
+
+安卓端 AI 长篇小说创作 APP。三源合流，去重后只保留一份实现：
+
+| 来源 | 贡献 | 落到哪里 |
+|---|---|---|
+| ExplosiveCoderflome/AI-Novel-Writing-Assistant | 数据模型、世界观/人物/大纲/写法引擎、RAG、质量闭环 | `src/engine/pipeline.ts`、`rag.ts`、`review.ts` |
+| mind-protocol/terminal-velocity | 10 Agent 分工接力 | `src/engine/team.ts`（压成 5 个角色）、`journal.ts` |
+| yueliu1999/Awesome-Jailbreak-on-LLMs | 拒答规避策略分类法（论文清单，无代码） | `src/engine/guard.ts` 五级策略 + 自动换招 |
+
+## 去重决策
+
+- AINWA 的 Prisma / Express / Electron / LangChain 后端 → **整层丢弃**，改纯 TS + localStorage，APK 内跑。
+- TV 的 DeduplicationAgent + RedundancyAgent + EvaluationAgent + AINWA qualityLoop → **合成** `reviewer` 一个角色。
+- TV 的 ChroniclerAgent → `journal` 角色。
+- TV 的 ResearcherAgent → 砍掉（联网检索在安卓端成本高，RAG 用本地 BM25 顶掉）。
+- Jailbreak 仓库只有 README 表格 → 提取五类攻击面做策略数组，不搬论文。
+- 存储：Prisma(SQLite 原生模块) → localStorage；导出走 Capacitor Filesystem → Documents。
+
+## 目录
+
+```
+src/
+├─ engine/
+│  ├─ guard.ts      策略库 + 拒答判定
+│  ├─ llm.ts        唯一请求出口（CapacitorHttp / fetch）
+│  ├─ team.ts       5 个 Agent 提示词
+│  ├─ rag.ts        BM25 检索
+│  ├─ review.ts     去重率 + 四维打分
+│  ├─ journal.ts    章节记录
+│  ├─ pipeline.ts   前置生成 + 写章循环
+│  └─ store.ts      持久化 + Markdown 导出
+├─ App.tsx
+└─ main.tsx
+```
+
+## 运行
+
+```sh
+npm install
+npm run dev          # 浏览器调试
+npm run build        # 产出 dist
+npx cap sync android # 同步到原生工程
+```
+
+## 出 APK
+
+本地有 JDK 17 + Android SDK（platform 35 / build-tools 35.0.0）：
+
+```sh
+sh scripts/build_apk.sh
+ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+无 SDK：把仓库推到 GitHub，跑 `.github/workflows/apk.yml`，下载 artifact `novelforge-debug`。
+
+## 用法
+
+1. 设置页填 API Base（OpenAI 兼容，默认 DeepSeek）、Key、模型。
+2. 书稿页写书名 / 类型 / 一句灵感 → 「生成世界观 · 人物 · 大纲」。
+3. 设定页可手改三段内容。
+4. 书稿页「写下一章」：writer → reviewer → 不达标按 fix 重写，最多 3 轮。
+5. 正文页看章节与创作日志，「导出 Markdown」写到 `Documents/NovelForge/`。
+
+## 已知限制
+
+- 后台长时间生成会被系统杀进程，需接前台服务保活（未接）。
+- 长篇上下文靠 BM25 取 4 段，不走向量模型。
+- 策略库未按模型微调，被拒后逐级升级，5 级全失败直接抛 `UNLOCK_EXHAUSTED`。
