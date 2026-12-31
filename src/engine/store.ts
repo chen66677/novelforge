@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { BookState } from './pipeline';
+import { BookState, emptyBook } from './pipeline';
 
 export interface Settings {
   base: string;
@@ -12,8 +12,14 @@ export interface Settings {
   chapters: number;
 }
 
+export interface Library {
+  current: string;
+  books: BookState[];
+}
+
 const KEY_SETTINGS = 'nf.settings';
-const KEY_BOOK = 'nf.book';
+const KEY_LIB = 'nf.library.v2';
+const KEY_LEGACY = 'nf.book';
 
 export const defaultSettings: Settings = {
   base: 'https://api.deepseek.com/v1',
@@ -36,17 +42,49 @@ export function saveSettings(s: Settings): void {
   localStorage.setItem(KEY_SETTINGS, JSON.stringify(s));
 }
 
-export function loadBook(): BookState | null {
-  try {
-    const raw = localStorage.getItem(KEY_BOOK);
-    return raw ? (JSON.parse(raw) as BookState) : null;
-  } catch {
-    return null;
-  }
+function normalizeBook(raw: Partial<BookState>): BookState {
+  const base = emptyBook(raw.title || '未命名', raw.premise || '', raw.genre || '玄幻');
+  return {
+    ...base,
+    ...raw,
+    id: raw.id || base.id,
+    createdAt: raw.createdAt || base.createdAt,
+    updatedAt: raw.updatedAt || base.updatedAt,
+    chapters: Array.isArray(raw.chapters) ? raw.chapters : [],
+    journal: Array.isArray(raw.journal) ? raw.journal : [],
+  };
 }
 
-export function saveBook(b: BookState): void {
-  localStorage.setItem(KEY_BOOK, JSON.stringify(b));
+/** 读取书库；旧版单本 nf.book 自动迁移成第一本 */
+export function loadLibrary(): Library {
+  try {
+    const raw = localStorage.getItem(KEY_LIB);
+    if (raw) {
+      const d = JSON.parse(raw) as Library;
+      const books = (d.books || []).map(normalizeBook);
+      if (books.length > 0) {
+        const current = books.find((b) => b.id === d.current) ? d.current : books[books.length - 1].id;
+        return { current, books };
+      }
+    }
+  } catch {
+    /* 落到迁移或新建 */
+  }
+  try {
+    const legacy = localStorage.getItem(KEY_LEGACY);
+    if (legacy) {
+      const b = normalizeBook(JSON.parse(legacy));
+      return { current: b.id, books: [b] };
+    }
+  } catch {
+    /* ignore */
+  }
+  const first = emptyBook('未命名', '', '玄幻');
+  return { current: first.id, books: [first] };
+}
+
+export function saveLibrary(lib: Library): void {
+  localStorage.setItem(KEY_LIB, JSON.stringify(lib));
 }
 
 export function bookToMarkdown(b: BookState): string {

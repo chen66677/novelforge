@@ -74,6 +74,15 @@ ls -lh android/app/build/outputs/apk/debug/app-debug.apk
 4. 书稿页「写下一章」：writer → reviewer → 不达标按 fix 重写，最多 3 轮。
 5. 正文页看章节与创作日志，「导出 Markdown」写到 `Documents/NovelForge/`。
 
+## 书库与交互（v2）
+
+- 多书：`nf.library.v2` 存 `{current, books[]}`，每本独立 id + 独立 world/chars/outline/chapters/journal。旧版单本 `nf.book` 首启自动迁移成第一本。
+- 换灵感：书库 →「新建一本书」，新书三件套与章节为空，不继承上一本；生成前若目标书已有大纲会弹确认，只覆盖该书。
+- 导入：设定页每个字段（世界观/人物/大纲）带「导入」，粘贴或选 `.txt/.md` 文件；大纲导入自动按设定章数裁剪重编号。
+- 章数生效：`buildFoundation` 提示词要求「恰好 N 章」，生成后用 `normalizeOutline` 强制裁到 N 章并重编号；设定页另有「按设定章数裁剪」手动按钮。
+- 阅读：正文页点任意章进全屏阅读器（段落缩进、上一章/下一章、复制全文）。
+- 编辑：设定页每个字段带「展开」，全屏 textarea 编辑 + 保存/取消。
+
 ## 已知限制
 
 - 后台长时间生成会被系统杀进程，需接前台服务保活（未接）。

@@ -7,6 +7,9 @@ import { parseJournal, journalContext, JournalEntry } from './journal';
 export type Stage = 'world' | 'chars' | 'outline' | 'prose' | 'review' | 'journal';
 
 export interface BookState {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
   title: string;
   premise: string;
   genre: string;
@@ -17,8 +20,25 @@ export interface BookState {
   journal: JournalEntry[];
 }
 
+export function newBookId(): string {
+  return `b_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
 export function emptyBook(title: string, premise: string, genre: string): BookState {
-  return { title, premise, genre, world: '', chars: '', outline: '', chapters: [], journal: [] };
+  const now = Date.now();
+  return {
+    id: newBookId(),
+    createdAt: now,
+    updatedAt: now,
+    title,
+    premise,
+    genre,
+    world: '',
+    chars: '',
+    outline: '',
+    chapters: [],
+    journal: [],
+  };
 }
 
 const STAGE_ROLE: Record<Stage, RoleId> = {
@@ -158,22 +178,39 @@ export async function buildFoundation(
   onProgress?.('生成大纲…');
   const outline = await runStage(
     'outline',
-    `书名：${book.title}\n类型：${book.genre}\n设定：${book.premise}\n世界观：\n${book.world}\n人物：\n${book.chars}\n输出 ${chapters} 章大纲，每章一行：「第N章 标题｜冲突点｜结尾钩子」。`,
+    `书名：${book.title}\n类型：${book.genre}\n设定：${book.premise}\n世界观：\n${book.world}\n人物：\n${book.chars}\n` +
+      `输出恰好 ${chapters} 章大纲，不要多也不要少。每章独占一行，格式固定为：第N章 标题｜冲突点｜结尾钩子，N 从 1 到 ${chapters}。不要输出前言、总结或其它解释。`,
     o,
     autoUnlock,
   );
-  book.outline = outline.text;
+  book.outline = normalizeOutline(outline.text, chapters);
   return book;
 }
 
-export function parseOutline(outline: string): { title: string }[] {
+/** 把大纲裁到恰好 n 章并统一编号；无匹配行时原样返回 */
+export function normalizeOutline(outline: string, n: number): string {
+  const lines = outline
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => /^第?\s*[\d一二三四五六七八九十百]+\s*章/.test(l));
+  if (lines.length === 0) return outline;
+  return lines
+    .slice(0, n)
+    .map((l, i) => `第${i + 1}章 ` + l.replace(/^第?\s*[\d一二三四五六七八九十百]+\s*章\s*[：:、.]?\s*/, ''))
+    .join('\n');
+}
+
+/** 解析大纲：每行「第N章 标题｜冲突点｜结尾钩子」，缺「｜」也能取到标题 */
+export function parseOutline(outline: string): { title: string; line: string }[] {
   return outline
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => /^第?\s*[\d一二三四五六七八九十]+\s*章/.test(l))
-    .map((l) => ({
-      title: l.replace(/^第?\s*[\d一二三四五六七八九十]+\s*章\s*/, '').split('｜')[0].trim() || l.slice(0, 20),
-    }));
+    .filter((l) => /^第?\s*[\d一二三四五六七八九十百]+\s*章/.test(l))
+    .map((l) => {
+      const body = l.replace(/^第?\s*[\d一二三四五六七八九十百]+\s*章\s*[：:、.]?\s*/, '');
+      const title = body.split(/[｜|]/)[0].trim().slice(0, 30);
+      return { title: title || l.slice(0, 20), line: l };
+    });
 }
 
 export function messages(literals: Msg[]): Msg[] {
