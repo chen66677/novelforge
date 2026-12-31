@@ -21,6 +21,7 @@ import {
 } from './engine/store';
 import { parseJournal } from './engine/journal';
 import { analyzeStory, deslopChapter, reportToOutline } from './engine/craft';
+import { NovelConfig, OPTIONS, configFilled, configToPrompt, emptyConfig } from './engine/config';
 import {
   KeepAliveStatus,
   armKeepAlive,
@@ -36,6 +37,7 @@ type Modal =
   | { kind: 'edit'; field: Field }
   | { kind: 'import'; field: Field }
   | { kind: 'read'; index: number }
+  | { kind: 'wizard' }
   | null;
 
 const FIELD_LABEL: Record<Field, string> = {
@@ -43,6 +45,58 @@ const FIELD_LABEL: Record<Field, string> = {
   chars: '人物',
   outline: '大纲（每行「第N章 标题｜冲突点｜钩子」）',
 };
+
+function ChipField(props: {
+  label: string;
+  options: string[];
+  value: string;
+  placeholder?: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="qf">
+      <label>{props.label}</label>
+      {props.options.length > 0 && (
+        <div className="chips">
+          {props.options.map((o) => (
+            <button
+              key={o}
+              type="button"
+              className={`chip ${props.value === o ? 'on' : ''}`}
+              onClick={() => props.onChange(o)}
+            >
+              {o}
+            </button>
+          ))}
+        </div>
+      )}
+      <input
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        placeholder={props.placeholder || (props.options.length ? '点上面选，或自由输入' : '自由输入（可留空）')}
+      />
+    </div>
+  );
+}
+
+function AreaField(props: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="qf">
+      <label>{props.label}</label>
+      <textarea
+        style={{ minHeight: 70 }}
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        placeholder={props.placeholder || '可留空'}
+      />
+    </div>
+  );
+}
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('book');
@@ -59,6 +113,8 @@ export default function App() {
   const [anlyPlatform, setAnlyPlatform] = useState('番茄');
   const [anlyReport, setAnlyReport] = useState('');
   const [anlyBusy, setAnlyBusy] = useState(false);
+  const [wizStep, setWizStep] = useState(1);
+  const [wc, setWc] = useState<NovelConfig>(() => emptyConfig(''));
   const logRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -153,6 +209,16 @@ export default function App() {
     }
   }
 
+  function openWizard() {
+    setWc(emptyConfig(book.premise));
+    setWizStep(1);
+    setModal({ kind: 'wizard' });
+  }
+
+  function setWcField(k: keyof NovelConfig, v: string) {
+    setWc((prev) => ({ ...prev, [k]: v }));
+  }
+
   async function doFoundation() {
     if ((book.world || book.chars || book.outline || book.chapters.length > 0) &&
         !window.confirm('重新生成会覆盖本书的世界观/人物/大纲（正文不动），继续？')) {
@@ -160,13 +226,16 @@ export default function App() {
     }
     await guard(async () => {
       const next: BookState = { ...book, chapters: book.chapters, journal: book.journal };
-      await buildFoundation(next, opts, cfg.autoUnlock, push, cfg.chapters);
+      await buildFoundation(next, opts, cfg.autoUnlock, push, cfg.chapters, wc);
       update({
+        premise: wc.premise || book.premise,
+        genre: wc.genre || book.genre,
         world: next.world,
         chars: next.chars,
         outline: normalizeOutline(next.outline, cfg.chapters),
       });
       push(`前置生成完成：${parseOutline(next.outline).length} 章大纲`);
+      setModal(null);
     });
   }
 
@@ -311,8 +380,8 @@ export default function App() {
               <input value={book.genre} onChange={(e) => update({ genre: e.target.value })} />
               <label>核心设定（一句灵感，只属于这一本书）</label>
               <textarea value={book.premise} onChange={(e) => update({ premise: e.target.value })} />
-              <button className="primary" disabled={busy} onClick={doFoundation}>
-                {busy ? '生成中…' : book.outline ? '重新生成世界观 · 人物 · 大纲' : '生成世界观 · 人物 · 大纲'}
+              <button className="primary" disabled={busy} onClick={openWizard}>
+                创作向导（定题材·人物·冲突·世界观）
               </button>
               <button className="ghost" style={{ marginTop: 8, width: '100%' }} onClick={() => setModal({ kind: 'shelf' })}>
                 新建 / 切换书（换灵感请点这里新建一本）
@@ -685,6 +754,91 @@ export default function App() {
           </div>
         );
       })()}
+
+      {modal?.kind === 'wizard' && (
+        <div className="sheet">
+          <div className="sheet-head">
+            <b>创作向导</b>
+            <span className="sp" />
+            <span className="tag">已填 {configFilled(wc)} 项</span>
+            <button className="mini" onClick={() => setModal(null)}>
+              关闭
+            </button>
+          </div>
+
+          <div className="steps">
+            {['核心定位', '深度定制', '确认生成'].map((s, i) => (
+              <div key={s} className={`step ${wizStep === i + 1 ? 'on' : ''} ${wizStep > i + 1 ? 'done' : ''}`}>
+                <span className="dot">{wizStep > i + 1 ? '✓' : i + 1}</span>
+                <span>{s}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="sheet-body">
+            {wizStep === 1 && (
+              <>
+                <ChipField label="题材" options={OPTIONS.genre} value={wc.genre} onChange={(v) => setWcField('genre', v)} />
+                <AreaField label="核心灵感 / 创意概要（这句决定全书方向）" value={wc.premise} onChange={(v) => setWcField('premise', v)} placeholder="想写一个怎样的故事？一句话讲清（可留空，稍后仍可改）" />
+                <ChipField label="主角类型" options={OPTIONS.protagType} value={wc.protagType} onChange={(v) => setWcField('protagType', v)} />
+                <ChipField label="核心性格" options={OPTIONS.protagPersonality} value={wc.protagPersonality} onChange={(v) => setWcField('protagPersonality', v)} />
+                <ChipField label="内在驱动力（什么推着他向前）" options={OPTIONS.protagDrive} value={wc.protagDrive} onChange={(v) => setWcField('protagDrive', v)} />
+                <ChipField label="身份 / 职业" options={OPTIONS.protagIdentity} value={wc.protagIdentity} onChange={(v) => setWcField('protagIdentity', v)} placeholder="如：落魄剑修 / 法医 / 废柴赘婿（可留空）" />
+                <ChipField label="关键配角（对手 / 盟友 / 恋人）" options={OPTIONS.sideChars} value={wc.sideChars} onChange={(v) => setWcField('sideChars', v)} placeholder="已想好的配角，可留空" />
+                <ChipField label="核心冲突" options={OPTIONS.conflict} value={wc.conflict} onChange={(v) => setWcField('conflict', v)} />
+              </>
+            )}
+
+            {wizStep === 2 && (
+              <>
+                <ChipField label="世界观类型" options={OPTIONS.worldType} value={wc.worldType} onChange={(v) => setWcField('worldType', v)} />
+                <AreaField label="世界观细节 / 独特规则（选「完全虚构」时建议填）" value={wc.worldDetail} onChange={(v) => setWcField('worldDetail', v)} placeholder="如：灵气复苏、力量体系分九境、丧尸进化（可留空）" />
+                <ChipField label="叙事视角" options={OPTIONS.pov} value={wc.pov} onChange={(v) => setWcField('pov', v)} />
+                <ChipField label="基调 / 氛围" options={OPTIONS.tone} value={wc.tone} onChange={(v) => setWcField('tone', v)} />
+                <ChipField label="核心主题" options={OPTIONS.theme} value={wc.theme} onChange={(v) => setWcField('theme', v)} />
+                <ChipField label="目标读者" options={OPTIONS.audience} value={wc.audience} onChange={(v) => setWcField('audience', v)} />
+                <AreaField label="特殊要求（必含情节 / 禁止内容）" value={wc.special} onChange={(v) => setWcField('special', v)} placeholder="如：不要圣母、女主必须是医生、避免烂尾（可留空）" />
+              </>
+            )}
+
+            {wizStep === 3 && (
+              <>
+                <div className="card">
+                  <label>创作配置预览</label>
+                  <div className="prose" style={{ whiteSpace: 'pre-wrap' }}>
+                    {configToPrompt(wc).trim() || '（大部分留空，将按书名与灵感自由发挥）'}
+                  </div>
+                </div>
+                <div className="card">
+                  <div className="tag">
+                    计划 {cfg.chapters} 章 · 每章至少 {cfg.minWords} 字（可在「设置」页调整）
+                  </div>
+                  <div className="tag" style={{ marginTop: 6 }}>
+                    生成将覆盖本书的世界观 / 人物 / 大纲，正文不动。
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="sheet-foot">
+            {wizStep > 1 && (
+              <button className="ghost" onClick={() => setWizStep((s) => s - 1)}>
+                上一步
+              </button>
+            )}
+            {wizStep < 3 ? (
+              <button className="primary" style={{ marginTop: 0 }} onClick={() => setWizStep((s) => s + 1)}>
+                下一步
+              </button>
+            ) : (
+              <button className="primary" style={{ marginTop: 0 }} disabled={busy} onClick={doFoundation}>
+                {busy ? '生成中…' : '开始生成世界观 · 人物 · 大纲'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

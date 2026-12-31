@@ -3,6 +3,7 @@ import { ROLES, RoleId } from './team';
 import { BM25Index, toChunks } from './rag';
 import { parseReview, duplicationRate } from './review';
 import { parseJournal, journalContext, JournalEntry } from './journal';
+import { NovelConfig, configToPrompt } from './config';
 
 export type Stage = 'world' | 'chars' | 'outline' | 'prose' | 'review' | 'journal';
 
@@ -156,11 +157,18 @@ export async function buildFoundation(
   autoUnlock: boolean,
   onProgress?: (s: string) => void,
   chapters = 12,
+  config?: NovelConfig,
 ): Promise<BookState> {
+  // 有结构化配置则严格遵循，否则退回一句灵感
+  const brief = config && configToPrompt(config).trim()
+    ? configToPrompt(config)
+    : `类型：${book.genre}\n核心灵感：${book.premise}`;
+
   onProgress?.('生成世界观…');
   const world = await runStage(
     'world',
-    `书名：${book.title}\n类型：${book.genre}\n核心设定：${book.premise}\n输出 600 字内的世界观：时代、地点、规则、禁忌、冲突源。`,
+    `书名：${book.title}\n${brief}\n\n严格按上面给定的题材、世界观类型、独特规则、基调、主题来写，不要自行添加违背用户设定的元素。` +
+      `输出 600 字内的世界观：时代、地点、规则体系、禁忌、冲突源。`,
     o,
     autoUnlock,
   );
@@ -169,7 +177,8 @@ export async function buildFoundation(
   onProgress?.('生成人物…');
   const chars = await runStage(
     'chars',
-    `类型：${book.genre}\n世界观：\n${book.world}\n输出主角 + 反派 + 2 个配角。每人一行：姓名｜身份｜目标｜弱点｜与主角的张力。`,
+    `书名：${book.title}\n${brief}\n世界观：\n${book.world}\n\n严格遵循上面的主角类型、性格、驱动力、身份与配角设定，不要替换或推翻。` +
+      `输出主角 + 反派 + 2 个配角。每人一行：姓名｜身份｜目标｜弱点｜与主角的张力。`,
     o,
     autoUnlock,
   );
@@ -178,7 +187,8 @@ export async function buildFoundation(
   onProgress?.('生成大纲…');
   const outline = await runStage(
     'outline',
-    `书名：${book.title}\n类型：${book.genre}\n设定：${book.premise}\n世界观：\n${book.world}\n人物：\n${book.chars}\n` +
+    `书名：${book.title}\n${brief}\n世界观：\n${book.world}\n人物：\n${book.chars}\n\n` +
+      `围绕核心冲突与核心主题推进，兑现设定里的基调与卖点，不要偏离。` +
       `输出恰好 ${chapters} 章大纲，不要多也不要少。每章独占一行，格式固定为：第N章 标题｜冲突点｜结尾钩子，N 从 1 到 ${chapters}。不要输出前言、总结或其它解释。`,
     o,
     autoUnlock,
